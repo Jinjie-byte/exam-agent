@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>focus probe</title></head>
+<body style="margin:0;background:#fff">
+<textarea id="t" style="width:900px;height:400px;font-size:16px"></textarea>
+<script>
+var L = {blur:0, focus:0, vis:0, mouseleave:0, mouseenter:0, events:[]};
+function ev(name){ L.events.push([name, Date.now()]); }
+window.addEventListener('blur', function(){ L.blur++; ev('blur'); });
+window.addEventListener('focus', function(){ L.focus++; ev('focus'); });
+document.addEventListener('visibilitychange', function(){
+  L.vis++; ev('vis:' + document.visibilityState);
+});
+document.addEventListener('mouseleave', function(){ L.mouseleave++; ev('mouseleave'); });
+document.addEventListener('mouseenter', function(){ L.mouseenter++; ev('mouseenter'); });
+var last = true;
+setInterval(function(){
+  var f = document.hasFocus();
+  if (f !== last) { L.events.push(['poll:' + (f ? 'focus' : 'NOFOCUS'), Date.now()]); last = f; }
+}, 100);
+setInterval(function(){
+  fetch('/report', {method:'POST', body: JSON.stringify({
+    L: L, value: document.getElementById('t').value,
+    hasFocus: document.hasFocus(), vis: document.visibilityState
+  })});
+}, 300);
+</script>
+</body></html>

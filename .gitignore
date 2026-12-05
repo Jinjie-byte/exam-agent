@@ -1,0 +1,27 @@
+# ---- 凭据（绝对不能提交）----
+.deepseek_good_key
+.env
+*.key
+*_key
+*_token
+*_secret
+
+# ---- 运行产物 ----
+logs/
+shots/
+__pycache__/
+*.pyc
+*.pyo
+*.exe
+
+# ---- 探测/验证脚本的临时目录（115MB Chrome profile）----
+_t/_*profile*/
+_t/_*.txt
+_t/_*.log
+_t/__pycache__/
+
+# ---- 编辑器/系统 ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

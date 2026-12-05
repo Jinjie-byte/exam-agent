@@ -1,0 +1,30 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>probe</title></head>
+<body><textarea id="t" style="width:600px;height:200px"></textarea>
+<script>
+var log = {keydown:0, keypress:0, keyup:0, beforeinput:0, input:0,
+           untrusted:0, keyCode229:0, codeEmpty:0, keyEmpty:0,
+           dts:[], codes:[], keys:[]};
+var ta = document.getElementById('t');
+function on(type, fn){ window.addEventListener(type, fn, true); }
+on('keydown', function(e){
+  log.keydown++;
+  if(!e.isTrusted) log.untrusted++;
+  if(e.keyCode===229) log.keyCode229++;
+  if(!e.code) log.codeEmpty++;
+  if(!e.key) log.keyEmpty++;
+  log.codes.push(e.code||'(empty)');
+  log.keys.push(e.key||'(empty)');
+  log.dts.push(Math.round(e.timeStamp));
+});
+on('keypress', function(){log.keypress++;});
+on('keyup', function(){log.keyup++;});
+on('beforeinput', function(){log.beforeinput++;});
+on('input', function(){log.input++;});
+window.__log = log;
+setInterval(function(){
+  fetch('/report', {method:'POST', body: JSON.stringify({
+    log: log, value: ta.value, focus: document.hasFocus(),
+    active: document.activeElement && document.activeElement.id
+  })});
+}, 400);
+</script></body></html>

@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>能力边界探测</title></head>
+<body>
+<h3>纯网页能读到多少系统信息</h3>
+<pre id="out">采集中...</pre>
+<script>
+var R = {};
+function safe(name, fn) {
+  try { R[name] = fn(); } catch (e) { R[name] = 'ERR: ' + e.message; }
+}
+
+// ===== 1. 硬件 =====
+safe('CPU逻辑核数_navigator.hardwareConcurrency', () => navigator.hardwareConcurrency);
+safe('内存档位_navigator.deviceMemory', () => navigator.deviceMemory + ' GB (浏览器只给2的幂,上限8)');
+safe('平台_navigator.platform', () => navigator.platform);
+safe('UA', () => navigator.userAgent);
+safe('UA-CH_品牌', () => navigator.userAgentData ? JSON.stringify(navigator.userAgentData.brands) : '无');
+safe('UA-CH_平台', () => navigator.userAgentData ? navigator.userAgentData.platform : '无');
+safe('UA-CH_高熵值', () => {
+  if (!navigator.userAgentData || !navigator.userAgentData.getHighEntropyValues) return '不支持';
+  return new Promise(res => navigator.userAgentData.getHighEntropyValues(
+    ['architecture','bitness','model','platformVersion','uaFullVersion','fullVersionList'])
+    .then(v => res(JSON.stringify(v))).catch(e => res('需权限: ' + e.message)));
+});
+
+// ===== 2. 显卡 =====
+safe('WebGL_真实渲染器', () => {
+  var c = document.createElement('canvas');
+  var gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+  if (!gl) return '无 WebGL';
+  var ext = gl.getExtension('WEBGL_debug_renderer_info');
+  if (!ext) return '扩展被屏蔽';
+  return gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+});
+safe('WebGL_厂商', () => {
+  var c = document.createElement('canvas');
+  var gl = c.getContext('webgl');
+  var ext = gl.getExtension('WEBGL_debug_renderer_info');
+  return ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : '屏蔽';
+});
+
+// ===== 3. 屏幕 / 多显示器 =====
+safe('屏幕分辨率', () => screen.width + ' x ' + screen.height);
+safe('可用区域', () => screen.availWidth + ' x ' + screen.availHeight);
+safe('色深', () => screen.colorDepth);
+safe('是否多显示器_screen.isExtended', () => String(screen.isExtended));
+safe('设备像素比_devicePixelRatio', () => window.devicePixelRatio);
+safe('视口尺寸', () => innerWidth + ' x ' + innerHeight);
+safe('窗口位置', () => 'screenX=' + screenX + ' screenY=' + screenY);
+safe('窗口外框', () => outerWidth + ' x ' + outerHeight);
+
+// ===== 4. 焦点 / 可见性 =====
+safe('当前有焦点_document.hasFocus', () => String(document.hasFocus()));
+safe('页面可见性_visibilityState', () => document.visibilityState);
+safe('是否全屏', () => String(!!document.fullscreenElement));
+
+// ===== 5. 网络 =====
+safe('网络类型_navigator.connection', () => {
+  var c = navigator.connection;
+  if (!c) return '不支持';
+  return c.effectiveType + ' / 下行' + c.downlink + 'Mbps / RTT' + c.rtt + 'ms';
+});
+safe('WebRTC_能否拿到本地IP', () => {
+  return new Promise(res => {
+    try {
+      var pc = new RTCPeerConnection({iceServers: []});
+      pc.createDataChannel('');
+      var ips = [];
+      pc.onicecandidate = function(e) {
+        if (e.candidate && e.candidate.candidate) {
+          var m = e.candidate.candidate.match(/(\d+\.\d+\.\d+\.\d+)/);
+          if (m) ips.push(m[1]);
+        } else if (!e.candidate) {
+          pc.close();
+          res(ips.length ? ips.join(', ') : '未泄露(mDNS 保护)');
+        }
+      };
+      pc.createOffer().then(o => pc.setLocalDescription(o)).catch(e => res('ERR ' + e.message));
+      setTimeout(() => { try { pc.close(); } catch(x){} res(ips.length ? ips.join(', ') : '超时未泄露'); }, 2500);
+    } catch (e) { res('ERR ' + e.message); }
+  });
+});
+
+// ===== 6. 电池 =====
+safe('电池状态_navigator.getBattery', () => {
+  if (!navigator.getBattery) return '不支持';
+  return navigator.getBattery().then(b =>
+    '电量' + Math.round(b.level*100) + '% 充电中=' + b.charging + ' 充满需' + Math.round(b.dischargingTime/60) + '分'
+  ).catch(e => 'ERR ' + e.message);
+});
+
+// ===== 7. 媒体设备数量（不弹权限） =====
+safe('摄像头/麦克风数量', () => {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return '不支持';
+  return navigator.mediaDevices.enumerateDevices().then(list => {
+    var c = list.filter(d => d.kind === 'videoinput').length;
+    var m = list.filter(d => d.kind === 'audioinput').length;
+    return '摄像头' + c + '个 麦克风' + m + '个（无权限时拿不到型号名）';
+  }).catch(e => 'ERR ' + e.message);
+});
+
+// ===== 8. 传感器 / 外设 =====
+safe('USB设备_navigator.usb', () => navigator.usb ? 'API 存在（需授权才能列设备）' : '不支持');
+safe('蓝牙_navigator.bluetooth', () => navigator.bluetooth ? 'API 存在（需授权）' : '不支持');
+safe('HID_navigator.hid', () => navigator.hid ? 'API 存在（需授权）' : '不支持');
+safe('串口_navigator.serial', () => navigator.serial ? 'API 存在（需授权）' : '不支持');
+safe('手柄_navigator.getGamepads', () => navigator.getGamepads ? 'API 存在（按键后才有数据）' : '不支持');
+safe('运动传感器_DeviceMotion', () => typeof DeviceMotionEvent !== 'undefined' ? 'API 存在（需授权）' : '不支持');
+safe('地理位置_navigator.geolocation', () => navigator.geolocation ? 'API 存在（需授权）' : '不支持');
+
+// ===== 9. 系统级 —— 理论上网页拿不到的 =====
+safe('进程列表', () => '❌ 网页完全拿不到（沙箱隔离）');
+safe('已装软件列表', () => '❌ 网页拿不到');
+safe('文件系统中其他文件', () => '❌ 网页拿不到（只能读用户主动选的文件）');
+safe('其他窗口标题', () => '❌ 网页拿不到');
+safe('键盘布局', () => '❌ 拿不到（navigator.keyboard 需授权且仅返回映射）');
+safe('鼠标真实位置（光标未进入页面时）', () => '❌ 拿不到，只有 mousemove 进入页面才有');
+safe('剪贴板内容', () => '⚠️ 读取需用户手势+授权；写入 paste 事件被页面自己拦');
+
+// ===== 10. 指纹 =====
+safe('Canvas指纹', () => {
+  var c = document.createElement('canvas');
+  c.width = 200; c.height = 50;
+  var g = c.getContext('2d');
+  g.textBaseline = 'top';
+  g.font = '14px Arial';
+  g.fillStyle = '#f60'; g.fillRect(0,0,100,25);
+  g.fillStyle = '#069'; g.fillText('指纹测试 CJK 渲染', 2, 15);
+  g.fillStyle = 'rgba(102,204,0,0.7)'; g.fillText('指纹测试 CJK 渲染', 4, 17);
+  var d = c.toDataURL();
+  var h = 0; for (var i = 0; i < d.length; i++) { h = ((h << 5) - h + d.charCodeAt(i)) | 0; }
+  return 'hash=' + (h >>> 0).toString(16) + ' (长度' + d.length + ')';
+});
+safe('时区', () => Intl.DateTimeFormat().resolvedOptions().timeZone);
+safe('语言列表', () => navigator.languages.join(', '));
+safe('字体探测_常见字体是否安装', () => {
+  var base = ['monospace','sans-serif','serif'];
+  var test = ['Microsoft YaHei','SimSun','Consolas','JetBrains Mono','Fira Code','Source Han Sans'];
+  var c = document.createElement('canvas').getContext('2d');
+  var res = [];
+  test.forEach(function(f) {
+    var w = {};
+    base.forEach(function(b) { c.font = '72px ' + b; w[b] = c.measureText('mmmmmmmmm').width; });
+    var detected = base.some(function(b) {
+      c.font = '72px "' + f + '",' + b;
+      return c.measureText('mmmmmmmmm').width !== w[b];
+    });
+    res.push(f + (detected ? '✓' : '✗'));
+  });
+  return res.join(' ');
+});
+
+// ===== 11. 性能侧信道（推断机器强弱/负载） =====
+safe('JS单核跑分_越快机器越高', () => {
+  var t0 = performance.now();
+  var s = 0;
+  for (var i = 0; i < 3000000; i++) { s += Math.sqrt(i); }
+  return Math.round(performance.now() - t0) + ' ms';
+});
+safe('帧率_可推断GPU负载', () => {
+  return new Promise(res => {
+    var n = 0, t0 = performance.now();
+    function f() {
+      n++;
+      if (performance.now() - t0 < 1000) requestAnimationFrame(f);
+      else res(n + ' fps');
+    }
+    requestAnimationFrame(f);
+    setTimeout(() => res(n + ' fps(超时)'), 1500);
+  });
+});
+
+function render() {
+  var lines = [];
+  Object.keys(R).forEach(function(k) {
+    var v = R[k];
+    if (v && typeof v.then === 'function') {
+      v.then(function(x) { R[k] = x; render(); });
+      return;
+    }
+    lines.push(k + ': ' + v);
+  });
+  document.getElementById('out').textContent = lines.join('\n');
+  window.__done = lines.length;
+  fetch('/report', {method:'POST', body: JSON.stringify(R)});
+}
+render();
+setTimeout(render, 3000);
+setTimeout(render, 5000);
+</script>
+</body></html>
